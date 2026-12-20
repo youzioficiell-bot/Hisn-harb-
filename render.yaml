@@ -5,3 +5,12 @@ services:
     plan: free
     buildCommand: echo ok
     startCommand: node server.js
+    # لتبقى بيانات السيرفر (نسخ الحسابات والتحالفات) حتى بعد إعادة التشغيل: رقّ الخطة إلى starter وأزل التعليق عن الأسطر التالية
+    # plan: starter
+    # disk:
+    #   name: data
+    #   mountPath: /data
+    #   sizeGB: 1
+    # envVars:
+    #   - key: DATA_DIR
+    #     value: /data
