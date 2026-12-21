@@ -870,7 +870,7 @@ if(isA){
 const sM={};for(const k in UN)sM[k]=Math.max(0,(mine.u[k]||0)-(mine.l[k]||0));
 const hiS=Math.max(b.a.s,b.d.s),loS=Math.min(b.a.s,b.d.s),winN=b.aw?b.a.n:b.d.n,pc=(b.diff*100).toFixed(1);
 const why=b.why==='stats'?'🏆 الفوز للأقوى خصائصًا: <b>'+winN+'</b> بـ '+hiS.toFixed(1)+' مقابل '+loS.toFixed(1)
- :b.why==='army'?'⚖️ الخصائص متقاربة (الفرق '+pc+'%) فحُسمت المعركة بعدد الجيش: '+fn(b.a.pw)+' مقابل '+fn(b.d.pw)+' ← فاز <b>'+winN+'</b>'
+ :b.why==='power'?'⚖️ القوة الفعلية (عدد الجيش × جودة الخصائص): '+fn(b.a.pw)+' مقابل '+fn(b.d.pw)+' · الخصائص '+b.a.s.toFixed(1)+' مقابل '+b.d.s.toFixed(1)+' ← فاز <b>'+winN+'</b>':b.why==='army'?'⚖️ الخصائص متقاربة (الفرق '+pc+'%) فحُسمت المعركة بعدد الجيش: '+fn(b.a.pw)+' مقابل '+fn(b.d.pw)+' ← فاز <b>'+winN+'</b>'
  :'🏳️ المدافع بلا جيش في '+(b.pal?'القصر':'القلعة')+' فسقط دفاعه';
 const pr=[['🏆 مجموع الخصائص',mine.s,enm.s],['⚔️ الهجوم',mine.ML.atk,enm.ML.atk],['🛡️ الدفاع',mine.ML.def,enm.ML.def],['❤️ الصحة',mine.ML.hp,enm.ML.hp]];
 for(const k of['tk','ar','vh','pl','wr'])if(mine.u[k]||enm.u[k])pr.push([UN[k].i+' '+UN[k].n,(mine.MU||{})[k]||0,(enm.MU||{})[k]||0]);
@@ -979,6 +979,31 @@ else if(k==='lv'){if(confirm('مغادرة التحالف؟'))s({op:'leave'})}el
 else if(k==='pm'){S.pnm[id]=n;CHP=id;CHN='p';S.pu[id]=0;d.remove();setTab('chat')}else if(k==='go'){const p=ONL.get(id);if(p){d.remove();setTab('map');center(p.x,p.y);sel=p;ui()}}};document.body.appendChild(d)};
 function invList(q){q=String(q||'').trim().toLowerCase();return ALLP.filter(p=>!p.al&&(!q||p.n.toLowerCase().includes(q))).sort((a,b)=>b.on-a.on||b.pw-a.pw).slice(0,15).map(p=>`<div class='card'><span class='i'>${p.on?'🟢':'⚪'}</span><div class='t'><b>${esc(p.n)}</b><small>⚡ ${Math.round(p.pw).toLocaleString('en')}</small></div><button class='a' data-ay='inv' data-id='${p.id}'>📨 دعوة</button></div>`).join('')||'<small>لا لاعبين بدون تحالف</small>'}
 if(!localStorage.getItem('fwtip')){localStorage.setItem('fwtip','1');setTimeout(()=>toast('💾 حسابك محفوظ تلقائيًا · الرمز في الدردشة ← 💾 حفظ الحساب'),6000)}
+
+// ===== v20: موارد محدودة + متجر شحن بكود سري + بطولة التحالفات + بلا صوامع =====
+S.rw=S.rw==null?30000:S.rw;S.rt=S.rt==null?20000:S.rt;S.rts=S.rts||Date.now();S.si=[];let TN=null;
+const rcap=()=>40000+8000*S.b.castle,rrate=()=>2000+600*S.b.castle,fmR=n=>n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.floor(n));
+function rTick(){const t=Date.now(),dt=Math.min(8*36e5,Math.max(0,t-S.rts));S.rts=t;const a=rrate()*dt/36e5,c=rcap();if(S.rw<c)S.rw=Math.min(c,S.rw+a);if(S.rt<c)S.rt=Math.min(c,S.rt+a)}
+topBar=function(){$('top').innerHTML=`<div style='flex:1.7'>👑<b>${PN()}</b> ✏️⚡ ${Math.round(my())}</div><div>🪙<b>${Math.floor(S.gd||0).toLocaleString('en')}</b>ذهب</div><div data-rc='1'>🪵<b>${fmR(S.rw)}</b>خشب</div><div data-rc='1'>🪨<b>${fmR(S.rt)}</b>حجر</div><div>🏆<b>${S.t}</b>كؤوس</div>`};
+rTick();topBar();setInterval(()=>{rTick();topBar()},3000);
+// تكلفة التجنيد والترقية: الوحدة = 10×قوتها خشب و6×قوتها حجر؛ ترقية المبنى من مستوى L = 300×L خشب و200×L حجر (القلعة ×3)
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tr],[data-up],[data-rc]');if(!b||b.closest('.ov'))return;const d=b.dataset,stop=()=>{e.stopPropagation();e.preventDefault()};
+if(d.rc!==undefined){stop();rechargeDialog();return}
+if(d.tr&&d.tr!=='wr'){stop();const k=d.tr,p=UN[k].p;let n=d.n==='q'?Math.min(1e9,Math.max(0,Math.floor(+qv)||0)):+d.n;if(!(n>0)){toast('اكتب عددًا صحيحًا');return}const cw=10*p,cs=6*p,mx=Math.floor(Math.min(S.rw/cw,S.rt/cs));
+if(mx<1){toast('⛔ موارد غير كافية — الوحدة تحتاج '+fmR(cw)+' 🪵 و'+fmR(cs)+' 🪨 · اشحن من المتجر');return}if(n>mx){n=mx;toast('⚠️ الموارد تكفي لـ '+fmR(mx)+' فقط')}
+S.rw-=n*cw;S.rt-=n*cs;S.u[k]+=n;toast('✅ +'+fm(n)+' '+UN[k].n);sv();topBar();ui();return}
+if(d.up){stop();const k=d.up,m=k==='castle'?3:1,mxL=k==='castle'?100:S.b.castle,cost=l=>[300*l*m,200*l*m];let L=S.b[k],up=0;
+while(L<mxL&&(d.m||!up)){const c=cost(L);if(S.rw<c[0]||S.rt<c[1])break;S.rw-=c[0];S.rt-=c[1];L++;up++}
+if(!up){const c=cost(L);toast(L>=mxL?(k==='castle'?'المستوى الأقصى':'ارفع مستوى القلعة أولًا'):'⛔ الترقية تحتاج '+fmR(c[0])+' 🪵 و'+fmR(c[1])+' 🪨 · اشحن من المتجر')}else{S.b[k]=L;toast('✅ تمت الترقية ×'+up)}sv();topBar();ui()}},true);
+function rechargeDialog(){document.querySelectorAll('.ov.rc').forEach(e=>e.remove());const d=document.createElement('div');d.className='ov rc';
+d.innerHTML=`<div style='direction:rtl'><h3 style='margin:0 0 6px'>⛽ متجر الشحن</h3><div>🪵 ${fmR(S.rw)} / ${fmR(rcap())} · 🪨 ${fmR(S.rt)} / ${fmR(rcap())}</div><small>إنتاج تلقائي ${fmR(rrate())} من كل مورد في الساعة (يرتفع بمستوى القلعة). للشحن الفوري لازمك كود الشحن.</small><input id='rcc' type='password' autocomplete='off' placeholder='كود الشحن' style='${fld};direction:ltr'>`+[[1,'100K'],[2,'500K'],[3,'2M']].map(q=>`<button class='a' data-n='${q[0]}' style='width:100%;margin:4px 0'>⛽ شحن ${q[1]} خشب + ${q[1]} حجر</button>`).join('')+`<button class='a' data-n='x' style='width:100%;margin-top:6px;background:var(--mut)'>إغلاق</button></div>`;
+d.onclick=ev=>{const b=ev.target.closest('button');if(!b){if(ev.target===d)d.remove();return}if(b.dataset.n==='x'){d.remove();return}const code=d.querySelector('#rcc').value.trim();if(!code){toast('أدخل كود الشحن');return}if(!NETOK){toast('⚠️ غير متصل بالسيرفر');return}netSend({t:'rc',code,n:+b.dataset.n})};document.body.appendChild(d)}
+const V0=v19msg;v19msg=function(m){V0(m);
+if(m.t==='rc'){if(!m.ok){toast('❌ '+(m.m||'كود غير صحيح'));return}const a=[0,1e5,5e5,2e6][m.n]||1e5;S.rw+=a;S.rt+=a;sv();topBar();toast('⛽ تم الشحن: +'+fmR(a)+' 🪵 و🪨');const o=document.querySelector('.ov.rc');if(o)o.remove()}
+else if(m.t==='tn'){if(TN&&!TN.on&&m.on)toast('🏆 بدأت بطولة التحالفات! تدوم 30 دقيقة');TN=m;if(document.querySelector('.ov.ay'))allyDialog()}
+else if(m.t==='trw'){S.gd=(S.gd||0)+(+m.g||0);sv();topBar();toast('🏆 بطولة التحالفات: تحالفك '+esc(m.n)+' في المركز '+m.r+' — +'+m.g+' 🪙')}};
+const AD1=allyDialog;allyDialog=function(){AD1();const d=document.querySelector('.ov.ay');if(!d||!TN)return;const mn=Math.max(1,Math.round(TN.left/60)),bn=document.createElement('div');bn.className='card';
+bn.innerHTML=`<div class='t'><b>🏆 بطولة التحالفات</b><small>${TN.on?'🟢 مفتوحة — تنتهي بعد '+mn+' د':'⚪ مغلقة — تفتح بعد '+mn+' د (كل ساعتين)'} · النقاط = قوة العدو المدمَّرة في معارك حقيقية</small>${(TN.top||[]).map((q,i)=>`<small>${['🥇','🥈','🥉'][i]} ${esc(q.n)} — ${fmR(q.s)}</small>`).join('')}</div>`;d.firstChild.insertBefore(bn,d.firstChild.children[1]||null)};
 
 ui();
 </script></body></html>

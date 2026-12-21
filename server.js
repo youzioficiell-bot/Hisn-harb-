@@ -12,7 +12,7 @@ const AFILE = path.join(DIR, 'alliances.json'), PFILE = path.join(DIR, 'pm.json'
 let AL = {}; try { AL = JSON.parse(fs.readFileSync(AFILE, 'utf8')); } catch (e) {}   // التحالفات (المفتاح = الاسم بحروف صغيرة)
 let PMQ = {}; try { PMQ = JSON.parse(fs.readFileSync(PFILE, 'utf8')); } catch (e) {}  // رسائل خاصة لم تصل بعد
 const okId = s => typeof s === 'string' && /^[\w-]{4,30}$/.test(s), sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
-let Q = {}; try { Q = JSON.parse(fs.readFileSync(QFILE, 'utf8')); } catch (e) {}   // تقارير المعارك التي لم يؤكد اللاعب استلامها بعد
+let Q = {}; const RCT = {}; try { Q = JSON.parse(fs.readFileSync(QFILE, 'utf8')); } catch (e) {}   // تقارير المعارك التي لم يؤكد اللاعب استلامها بعد
 const HTML = fs.readFileSync(path.join(__dirname, 'index.html'));
 const num = (v, a, b) => Math.min(b, Math.max(a, +v || 0));
 const clean = s => String(s || '').replace(/[<>&'"`$\\]/g, '').trim().slice(0, 14);
@@ -111,6 +111,21 @@ function purgeOne() {
 }
 
 // ---- الحكم: يحسم المعركة مرة واحدة ويرسل نفس النتيجة للطرفين ----
+// ---- بطولة التحالفات: تفتح كل ساعتين وتدوم 30 دقيقة؛ النقاط = قوة العدو المدمَّرة في المعارك الحقيقية ----
+const TN_P = 72e5, TN_D = 18e5, RCODE = process.env.RECHARGE_CODE || '';
+let TS = { w: -1, sc: {}, done: 1 };
+const tnW = () => Math.floor(Date.now() / TN_P), tnOn = () => Date.now() % TN_P < TN_D;
+function tnScore(a, pts) { if (!a || !(pts > 0) || !tnOn()) return; if (TS.w !== tnW()) TS = { w: tnW(), sc: {}, done: 0 }; TS.sc[a.n] = (TS.sc[a.n] || 0) + Math.round(pts); }
+const tnTop = () => (TS.w === tnW() ? Object.entries(TS.sc) : []).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, s]) => ({ n, s }));
+function tnTick() {
+  if (TS.w >= 0 && !TS.done && (TS.w !== tnW() || !tnOn())) {
+    TS.done = 1; const top = Object.entries(TS.sc).sort((a, b) => b[1] - a[1]).slice(0, 3), G = [3000, 1500, 800];
+    top.forEach(([n, s], i) => { const a = AL[n.toLowerCase()]; if (a) for (const pid in a.m) { const msg = { t: 'trw', g: G[i], r: i + 1, n }; if (find(pid)) sendTo(pid, msg); else { const q = PMQ[pid] || (PMQ[pid] = []); q.push(msg); if (q.length > 50) q.shift(); } } });
+    if (top.length) { const m = { t: 'c', id: 'sys', n: '📢 النظام', a: 0, m: '🏆 انتهت بطولة التحالفات! الفائز: ' + top[0][0] + (top[1] ? ' · الثاني: ' + top[1][0] : '') }; clients.forEach(x => send(x, m)); }
+  }
+  const t = Date.now() % TN_P, st = { t: 'tn', on: tnOn() ? 1 : 0, left: Math.round((tnOn() ? TN_D - t : TN_P - t) / 1000), top: tnTop() };
+  clients.forEach(x => x.pid && send(x, st));
+}
 function resolveBattle(c, m) {
   const aid = c.pid, did = typeof m.to === 'string' ? m.to : '', att = P[aid], D = P[did];
   const off = why => send(c, { t: 'off', id: m.id, why });
@@ -123,19 +138,16 @@ function resolveBattle(c, m) {
   if (!base) return off('old');                                   // نسخة قديمة من اللعبة عند الخصم
   const au = cnt(m.un); if (sumU(au) <= 0) return off('empty');
   const A = r2(num(m.s, 0, 1e7)), apw = Math.round(num(m.pw, 0, 1e12)), ahp = hpOf(m.hpf);
-  const Ds = base.s, dpw = base.pw, du = base.u;
-  const hi = Math.max(A, Ds), lo = Math.min(A, Ds);
-  let aw, why, diff = 0;
-  if (sumU(du) <= 0) { aw = true; why = 'empty'; }
-  else {
-    diff = hi > 0 ? (hi - lo) / hi : 0;
-    if (diff <= TIE) { aw = apw > dpw; why = 'army'; }           // خصائص متقاربة → الأكثر جيشًا
-    else { aw = A > Ds; why = 'stats'; }                         // الأقوى خصائصًا
-  }
-  const cr = why === 'empty' ? 0 : (hi > 0 ? lo / hi : 1);       // مدى تقارب الطرفين
-  const wr = 0.04 + 0.26 * cr * cr, lr = 0.30 + 0.25 * (1 - cr); // خسارة الفائز تقل كلما كان أقوى بوضوح
-  const ar = Math.min(0.9, (aw ? wr : lr) * ahp), dr = Math.min(0.9, (aw ? lr : wr) * base.hpf);
+  const Ds = base.s, dpw = base.pw, du = Object.assign({}, base.u);   // نسخة: حتى يعرض التقرير أعداد ما قبل المعركة
+  // قتال واقعي: القوة الفعلية = قوة الجيش (العدد) × جودة الخصائص نسبةً للخصم؛ جيش صغير لا يهزم جيشًا ضخمًا مهما علت خصائصه
+  const qm = (A + Ds) / 2 || 1, Ea = apw * (A / qm), Ed = dpw * (Ds / qm), hi = Math.max(Ea, Ed), lo = Math.min(Ea, Ed);
+  let aw, why = 'power', diff = 0;
+  if (sumU(du) <= 0) { aw = true; why = 'empty'; } else { aw = Ea > Ed; diff = hi > 0 ? (hi - lo) / hi : 0; }
+  const cr = why === 'empty' ? 0 : (hi > 0 ? lo / hi : 1);
+  const wr = Math.min(0.6, 1 - Math.sqrt(1 - cr * cr)), lr = Math.min(0.95, 0.55 + 0.4 * (1 - cr)); // خسارة الفائز تتناسب مع قوة خصمه
+  const ar = why === 'empty' ? 0 : Math.min(0.95, (aw ? wr : lr) * ahp), dr = why === 'empty' ? 0 : Math.min(0.95, (aw ? lr : wr) * base.hpf);
   const al = lossOf(au, ar), dl = lossOf(du, dr);
+  { const aA = alOf(aid), dA = alOf(did); if (!(aA && dA && aA === dA)) { tnScore(aA, dpw * dr); tnScore(dA, apw * ar); } }
   const bt = {
     t: 'bt', id: m.id, ts: Date.now(), pal: pal ? 1 : 0, aw: aw ? 1 : 0, why, diff: Math.round(diff * 10000) / 10000,
     a: { id: aid, n: att.n, lv: att.lv, s: A, pw: apw, ML: mlOf(m.ML), MU: muOf(m.MU), u: au, l: al, r: ar },
@@ -143,7 +155,12 @@ function resolveBattle(c, m) {
   };
   // نحدّث بيانات الخصم فورًا حتى لا تُحسم هجمات متتالية على أرقام قديمة
   const tgt = (pal && D.sg && sumU(D.sg.u) > 0) ? D.sg : D.st;
-  if (tgt) { const b0 = sumU(tgt.u); for (const k of KEYS) tgt.u[k] = Math.max(0, tgt.u[k] - dl[k]); const b1 = sumU(tgt.u); tgt.pw = b0 > 0 ? Math.round(tgt.pw * b1 / b0) : 0; }
+  if (tgt) {   // تنزل قوة الخصم فورًا في المراتب (حتى لو كان غير متصل) حسب قوة الوحدات التي خسرها فعلا
+    const WP = { tk: 4, ar: 6, vh: 2.5, pl: 8, cv: 30, wr: 150 }, pwU = u => KEYS.reduce((a, k) => a + (u[k] || 0) * (WP[k] || 1), 0), p0 = tgt.pw, b0 = pwU(tgt.u);
+    for (const k of KEYS) tgt.u[k] = Math.max(0, tgt.u[k] - dl[k]);
+    const b1 = pwU(tgt.u); tgt.pw = b0 > 0 ? Math.round(tgt.pw * b1 / b0) : 0;
+    D.pw = Math.max(0, Math.round(D.pw - (p0 - tgt.pw) * 1.5));   // القوة الكلية = قوة الجيش × 1.5 + المباني والكؤوس
+  }
   if (pal && aw) {
     D.pal = 0; D.sg = null; att.pal = 1;
     const g = {}; for (const k of KEYS) g[k] = Math.floor((au[k] - al[k]) * 0.25);
@@ -232,6 +249,12 @@ function onMsg(c, txt) {
   else if (m.t === 'ms') { if (!MO.length && Array.isArray(m.mo)) MO = m.mo.slice(0, 40).map(sanMo);
   } else if (m.t === 'md') { const q = MO[m.i | 0]; if (q && typeof q.hp === 'number') q.hp = Math.min(q.hp, +m.hp || 0);
   } else if (m.t === 'mr') { const i = m.i | 0, q = MO[i]; if (q && q.hp <= 0 && m.m) MO[i] = sanMo(m.m);
+  } else if (m.t === 'rc') {
+    const t = Date.now(), L = (RCT[c.pid] = (RCT[c.pid] || []).filter(x => t - x < 3e5));
+    if (L.length >= 5) return send(c, { t: 'rc', ok: 0, m: 'محاولات كثيرة، حاول بعد 5 دقائق' }); L.push(t);
+    if (!RCODE) return send(c, { t: 'rc', ok: 0, m: 'الشحن غير مفعّل في السيرفر' });
+    const h = x => crypto.createHash('sha256').update(String(x)).digest(), ok = crypto.timingSafeEqual(h(m.code), h(RCODE));
+    send(c, ok ? { t: 'rc', ok: 1, n: [1, 2, 3].includes(m.n | 0) ? m.n | 0 : 1 } : { t: 'rc', ok: 0, m: 'كود الشحن غير صحيح' });
   } else if (m.t === 'al') { alOp(c, m);
   } else if (m.t === 'c') {
     const me = P[c.pid], a = alOf(c.pid); if (!me || Date.now() - (c.lc || 0) < 600 || (m.a && !a)) return; c.lc = Date.now();
@@ -248,7 +271,7 @@ setInterval(() => { clients.forEach(c => { c.cnt = 0; }); }, 1000);
 let tk = 0;
 setInterval(() => {
   const on = new Set([...clients].map(c => c.pid));
-  if (++tk % 4 === 0) clients.forEach(c => c.pid && sendAs(c, on));
+  if (++tk % 4 === 0) { clients.forEach(c => c.pid && sendAs(c, on)); tnTick(); }
   // قائمة خفيفة لكل اللاعبين (المتصلين وغير المتصلين) لتبنى عليها المراتب عند الجميع بنفس الأرقام
   const list = Object.values(P).map(p => ({ id: p.id, n: p.n, x: p.x, y: p.y, lv: p.lv, pw: p.pw, hf: p.hf, th: p.th, al: p.al, as: p.as, pal: p.pal, ts: p.ts,
     on: on.has(p.id) ? 1 : 0, mv: on.has(p.id) ? p.mv : [] }));

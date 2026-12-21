@@ -5,12 +5,7 @@ services:
     plan: free
     buildCommand: echo ok
     startCommand: node server.js
-    # لتبقى بيانات السيرفر (نسخ الحسابات والتحالفات) حتى بعد إعادة التشغيل: رقّ الخطة إلى starter وأزل التعليق عن الأسطر التالية
-    # plan: starter
-    # disk:
-    #   name: data
-    #   mountPath: /data
-    #   sizeGB: 1
-    # envVars:
-    #   - key: DATA_DIR
-    #     value: /data
+    envVars:
+      - key: RECHARGE_CODE   # كود الشحن السري: يُكتب في لوحة Render (Environment) ولا يُكتب هنا أبدًا
+        sync: false
+    # لتبقى بيانات السيرفر بعد إعادة التشغيل: خطة starter + disk (DATA_DIR=/data)
