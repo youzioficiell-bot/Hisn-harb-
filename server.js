@@ -133,6 +133,8 @@ function resolveBattle(c, m) {
   if (!att || !D || !find(did)) return off('gone');
   if (aid === did) return off('self');
   const pal = !!m.pal;
+  if (!pal && D.sh) return off('shield');               // الخصم محمي
+  att.sh = 0;
   if (pal && !D.pal) return off('nopal');                       // القصر لم يعد بيده
   const base = (pal && D.sg && sumU(D.sg.u) > 0) ? D.sg : D.st;  // حامية القصر أو جيش القلعة
   if (!base) return off('old');                                   // نسخة قديمة من اللعبة عند الخصم
@@ -144,14 +146,15 @@ function resolveBattle(c, m) {
   let aw, why = 'power', diff = 0;
   if (sumU(du) <= 0) { aw = true; why = 'empty'; } else { aw = Ea > Ed; diff = hi > 0 ? (hi - lo) / hi : 0; }
   const cr = why === 'empty' ? 0 : (hi > 0 ? lo / hi : 1);
-  const wr = Math.min(0.6, 1 - Math.sqrt(1 - cr * cr)), lr = Math.min(0.95, 0.55 + 0.4 * (1 - cr)); // خسارة الفائز تتناسب مع قوة خصمه
-  const ar = why === 'empty' ? 0 : Math.min(0.95, (aw ? wr : lr) * ahp), dr = why === 'empty' ? 0 : Math.min(0.95, (aw ? lr : wr) * base.hpf);
-  const al = lossOf(au, ar), dl = lossOf(du, dr);
+  const wr = 0.15, lr = 0.7; // خسارة الفائز تتناسب مع قوة خصمه
+  const ar = why === 'empty' ? 0 : (aw ? wr : lr), dr = why === 'empty' ? 0 : (aw ? lr : wr);
+  const wipe = aw && why !== 'empty' && Ea >= 3 * Ed;   // أقوى 3 مرات: تصفير كامل
+  const al = lossOf(au, ar), dl = wipe ? Object.assign({}, du) : lossOf(du, dr);
   { const aA = alOf(aid), dA = alOf(did); if (!(aA && dA && aA === dA)) { tnScore(aA, dpw * dr); tnScore(dA, apw * ar); } }
   const bt = {
     t: 'bt', id: m.id, ts: Date.now(), pal: pal ? 1 : 0, aw: aw ? 1 : 0, why, diff: Math.round(diff * 10000) / 10000,
     a: { id: aid, n: att.n, lv: att.lv, s: A, pw: apw, ML: mlOf(m.ML), MU: muOf(m.MU), u: au, l: al, r: ar },
-    d: { id: did, n: D.n, lv: D.lv, s: Ds, pw: dpw, ML: base.ML, MU: base.MU, u: du, l: dl, r: dr, wl: base.wl }
+    d: { id: did, n: D.n, lv: D.lv, s: Ds, pw: dpw, ML: base.ML, MU: base.MU, u: du, l: dl, r: wipe ? 1 : dr, wl: base.wl }
   };
   // نحدّث بيانات الخصم فورًا حتى لا تُحسم هجمات متتالية على أرقام قديمة
   const tgt = (pal && D.sg && sumU(D.sg.u) > 0) ? D.sg : D.st;
@@ -227,7 +230,7 @@ function onMsg(c, txt) {
     if (!P[m.id] && Object.keys(P).length >= MAXP && !purgeOne()) return;
     c.pid = m.id;
     P[m.id] = { id: m.id, n, x: num(m.x, 0, 9999), y: num(m.y, 0, 9999), lv: num(m.lv, 1, 999), pw: num(m.pw, 0, 1e12), hf: num(m.hf, 0, 99),
-      th: String(m.th || 'def').slice(0, 6), al: '', as: String(m.as || '').slice(0, 6), pal: m.pal ? 1 : 0, ts: Date.now(),
+      th: String(m.th || 'def').slice(0, 6), al: '', as: String(m.as || '').slice(0, 6), pal: m.pal ? 1 : 0, sh: m.sh ? 1 : 0, ts: Date.now(),
       st: statOf(m.st), sg: m.pal ? statOf(m.sg) : null,
       mv: (Array.isArray(m.mv) ? m.mv : []).slice(0, 5).map(q => ({ x: num(q.x, 0, 9999), y: num(q.y, 0, 9999), r: q.r ? 1 : 0, p: num(q.p, 0, 1), rem: num(q.rem, 0, 6e5) })) };
     if (!c.qs) {
