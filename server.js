@@ -20,8 +20,8 @@ const clients = new Set();
 const MAXP = 500, STALE = 90 * 864e5;
 
 // ---- قواعد المعركة العادلة ----
-// 1) الفوز للأقوى خصائصًا (مجموع الخصائص لكل طرف، بنفس الدالة للطرفين)
-// 2) إذا تقاربت الخصائص (فرق ≤ 3%) يفوز الأكثر قوة جيش
+// 1) القوة الفعلية = قوة الجيش × جودة الخصائص مقارنةً بالخصم، والأكبر يفوز
+// 2) خسارة الفائز تتناسب مع قوة خصمه (بحد أقصى 40%)، والخاسر يفقد 70%
 // 3) لا عشوائية ولا أفضلية للمهاجم أو للمدافع
 const TIE = 0.03;
 const KEYS = ['tk', 'ar', 'vh', 'pl', 'cv', 'wr'], MKEYS = ['tk', 'ar', 'vh', 'pl', 'wr'];
@@ -146,7 +146,7 @@ function resolveBattle(c, m) {
   let aw, why = 'power', diff = 0;
   if (sumU(du) <= 0) { aw = true; why = 'empty'; } else { aw = Ea > Ed; diff = hi > 0 ? (hi - lo) / hi : 0; }
   const cr = why === 'empty' ? 0 : (hi > 0 ? lo / hi : 1);
-  const wr = 0.15, lr = 0.7; // خسارة الفائز تتناسب مع قوة خصمه
+  const wr = 0.4 * cr, lr = 0.7; // خسارة الفائز تتناسب مع قوة خصمه
   const ar = why === 'empty' ? 0 : (aw ? wr : lr), dr = why === 'empty' ? 0 : (aw ? lr : wr);
   const wipe = aw && why !== 'empty' && Ea >= 3 * Ed;   // أقوى 3 مرات: تصفير كامل
   const al = lossOf(au, ar), dl = wipe ? Object.assign({}, du) : lossOf(du, dr);
@@ -257,7 +257,7 @@ function onMsg(c, txt) {
     if (L.length >= 5) return send(c, { t: 'rc', ok: 0, m: 'محاولات كثيرة، حاول بعد 5 دقائق' }); L.push(t);
     if (!RCODE) return send(c, { t: 'rc', ok: 0, m: 'الشحن غير مفعّل في السيرفر' });
     const h = x => crypto.createHash('sha256').update(String(x)).digest(), ok = crypto.timingSafeEqual(h(m.code), h(RCODE));
-    send(c, ok ? { t: 'rc', ok: 1, n: [1, 2, 3].includes(m.n | 0) ? m.n | 0 : 1 } : { t: 'rc', ok: 0, m: 'كود الشحن غير صحيح' });
+    send(c, ok ? { t: 'rc', ok: 1, n: [1, 2, 3, 4].includes(m.n | 0) ? m.n | 0 : 1 } : { t: 'rc', ok: 0, m: 'كود الشحن غير صحيح' });
   } else if (m.t === 'al') { alOp(c, m);
   } else if (m.t === 'c') {
     const me = P[c.pid], a = alOf(c.pid); if (!me || Date.now() - (c.lc || 0) < 600 || (m.a && !a)) return; c.lc = Date.now();
