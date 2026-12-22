@@ -258,6 +258,8 @@ function onMsg(c, txt) {
     } else { const a1 = alOf(m.id); P[m.id].al = a1 ? a1.n : ''; }
   } else if (!c.pid) return;
   else if (m.t === 'atk') resolveBattle(c, m);
+  else if (m.t === 'evj') evJoin(c);
+  else if (m.t === 'eva') { evHit(c.pid); evPush(); }
   else if (m.t === 'cam') { const t = Date.now(); if (t - (c.lcam || 0) < 1200) return; c.lcam = t; c.cx = num(m.x, 0, 320); c.cy = num(m.y, 0, 320); }
   else if (m.t === 'ak') { if (Q[c.pid]) Q[c.pid] = Q[c.pid].filter(b => b.id !== m.id); }
   else if (m.t === 'ms') { if (!MO.length && Array.isArray(m.mo)) MO = m.mo.slice(0, 40).map(sanMo);
@@ -312,3 +314,39 @@ const saveAll = () => { fs.writeFile(AFILE, JSON.stringify(AL), () => {}); fs.wr
 setInterval(saveAll, 30000);
 process.on('SIGTERM', () => { try { fs.writeFileSync(FILE, JSON.stringify(P)); fs.writeFileSync(QFILE, JSON.stringify(Q)); fs.writeFileSync(AFILE, JSON.stringify(AL)); fs.writeFileSync(PFILE, JSON.stringify(PMQ)); } catch (e) {} process.exit(0); });
 server.listen(PORT, () => console.log('حصن الحرب يعمل على المنفذ', PORT));
+
+// ===== الفعاليات: كل ساعة عند الدقيقة 30 لمدة 10 دقائق، تمشي حتى لو اللاعب غير متصل =====
+const EVN = 4, EVLEN = 600000, EVPRIZE = [5000, 3000, 1000], EVWIN = {};
+let EV = null;
+const evNext = () => { const t = Date.now(), h = Math.floor(t / 36e5); let st = h * 36e5 + 18e5; if (t >= st + EVLEN) st += 36e5; return st; };
+function evGet() { const st = evNext(); if (!EV || (EV.st !== st && EV.done)) EV = { st, k: Math.floor(st / 36e5) % EVN, p: {}, h: null, since: 0, done: false }; return EV; }
+function evJoin(c) { const e = evGet(); if (!e.p[c.pid]) e.p[c.pid] = { s: 0, cd: 0 }; evPush(); }
+function evHit(id) {
+  const e = evGet(), me = e.p[id], t = Date.now();
+  if (!me || e.done || t < e.st || t < me.cd || e.h === id) return;
+  me.cd = t + 15000;
+  const pw = x => (P[x] && +P[x].pw) || 1;
+  // حرب النفط: القوة متساوية للجميع. الباقي: الأقوى يفوز، ودفاع الحامل يضعف مع الوقت
+  if (!e.h || e.k === 1 || pw(id) * (1 + (t - e.since) / 30000) >= pw(e.h)) { e.h = id; e.since = t; if (e.k === 2) me.s += 10; }
+}
+function evView(e) {
+  return { t: 'ev', now: Date.now(), st: e.st, len: EVLEN, k: e.k, done: e.done, h: e.h,
+    p: Object.keys(e.p).map(id => ({ id, n: (P[id] && P[id].n) || '?', s: e.p[id].s })).sort((a, b) => b.s - a.s).slice(0, 30), j: Object.keys(e.p) };
+}
+function evPush() { const e = evGet(), v = evView(e); clients.forEach(c => { if (c.pid) send(c, v); }); }
+setInterval(() => {
+  const e = evGet(), t = Date.now();
+  if (!e.done && t >= e.st) {
+    if (t < e.st + EVLEN) {
+      const on = new Set([...clients].map(c => c.pid));
+      Object.keys(e.p).sort(() => Math.random() - .5).forEach(id => { if (!on.has(id)) evHit(id); });
+      if (e.h && (e.k === 0 || e.k === 1)) e.p[e.h].s += 5;
+    } else {
+      if (e.k === 3 && e.h) e.p[e.h].s += 1000;   // الكنز: اللي ماسكو في الآخر يربح
+      Object.keys(e.p).filter(id => e.p[id].s > 0).sort((a, b) => e.p[b].s - e.p[a].s).slice(0, 3).forEach((id, i) => EVWIN[id] = (EVWIN[id] || 0) + EVPRIZE[i]);
+      e.done = true; evPush();
+    }
+  }
+  for (const id in EVWIN) if (find(id)) { sendTo(id, { t: 'evg', n: EVWIN[id] }); delete EVWIN[id]; }
+  evPush();
+}, 5000);
