@@ -24,6 +24,7 @@ const num = (v, a, b) => Math.min(b, Math.max(a, +v || 0));
 const clean = s => String(s || '').replace(/[<>&'"`$\\]/g, '').trim().slice(0, 14);
 const clients = new Set();
 const MAXP = 500, STALE = 90 * 864e5;
+const VIEW_R = 22;   // نصف قطر الرؤية بالخانات حول مركز شاشة اللاعب
 
 // ---- قواعد المعركة العادلة ----
 // 1) القوة الفعلية = قوة الجيش × جودة الخصائص مقارنةً بالخصم، والأكبر يفوز
@@ -139,7 +140,7 @@ function resolveBattle(c, m) {
   const aid = c.pid, did = typeof m.to === 'string' ? m.to : '', att = P[aid], D = P[did];
   const off = why => send(c, { t: 'off', id: m.id, why });
   if (typeof m.id !== 'string' || m.id.length > 60) return;
-  if (!att || !D || !find(did)) return off('gone');
+  if (!att || !D) return off('gone');   // الهجوم مسموح حتى لو الخصم غير متصل
   if (aid === did) return off('self');
   const pal = !!m.pal;
   if (!pal && D.sh) return off('shield');               // الخصم محمي
@@ -257,6 +258,7 @@ function onMsg(c, txt) {
     } else { const a1 = alOf(m.id); P[m.id].al = a1 ? a1.n : ''; }
   } else if (!c.pid) return;
   else if (m.t === 'atk') resolveBattle(c, m);
+  else if (m.t === 'cam') { const t = Date.now(); if (t - (c.lcam || 0) < 1200) return; c.lcam = t; c.cx = num(m.x, 0, 320); c.cy = num(m.y, 0, 320); }
   else if (m.t === 'ak') { if (Q[c.pid]) Q[c.pid] = Q[c.pid].filter(b => b.id !== m.id); }
   else if (m.t === 'ms') { if (!MO.length && Array.isArray(m.mo)) MO = m.mo.slice(0, 40).map(sanMo);
   } else if (m.t === 'md') { const q = MO[m.i | 0]; if (q && typeof q.hp === 'number') q.hp = Math.min(q.hp, +m.hp || 0);
@@ -287,7 +289,21 @@ setInterval(() => {
   // قائمة خفيفة لكل اللاعبين (المتصلين وغير المتصلين) لتبنى عليها المراتب عند الجميع بنفس الأرقام
   const list = Object.values(P).map(p => ({ id: p.id, n: p.n, x: p.x, y: p.y, lv: p.lv, pw: p.pw, hf: p.hf, th: p.th, al: p.al, as: p.as, pal: p.pal, ts: p.ts,
     on: on.has(p.id) ? 1 : 0, mv: on.has(p.id) ? p.mv : [] }));
-  clients.forEach(c => send(c, { t: 'list', p: list, mo: MO }));
+  // الخصوصية: كل لاعب يرى فقط من هم قريبون من المنطقة التي يعرضها على شاشته (أو أعضاء تحالفه)، والباقي بلا موقع
+  const HID = {}; for (const q of list) HID[q.id] = Object.assign({}, q, { x: -999, y: -999, mv: [] });
+  clients.forEach(c => {
+    if (c.dead) return;
+    const me = c.pid && alOf(c.pid), cx = c.cx, cy = c.cy, R = VIEW_R;
+    const out = list.map(q => {
+      if (q.id === c.pid) return q;
+      const my = P[c.pid];   // المهاجم عليك يبان حتى لو قاعدته بعيدة
+      if (my && q.mv.some(t => t.x === Math.round(my.x) && t.y === Math.round(my.y))) return q;
+      if (me && me.m[q.id]) return q;
+      if (cx != null && Math.abs(q.x - cx) <= R && Math.abs(q.y - cy) <= R) return q;
+      return HID[q.id];
+    });
+    send(c, { t: 'list', p: out, mo: MO });
+  });
 }, 2500);
 setInterval(() => { clients.forEach(c => { try { c.socket.write(Buffer.from([0x89, 0])); } catch (e) {} }); }, 25000);
 // حذف اللاعبين المهجورين (أكثر من 30 يومًا بلا دخول)
