@@ -259,7 +259,7 @@ function onMsg(c, txt) {
   } else if (!c.pid) return;
   else if (m.t === 'atk') resolveBattle(c, m);
   else if (m.t === 'evj') evJoin(c);
-  else if (m.t === 'eva') { evHit(c.pid); evPush(); }
+  else if (m.t === 'eva') { evAtk(c.pid, m.i | 0, m.pw); evPush(); }
   else if (m.t === 'cam') { const t = Date.now(); if (t - (c.lcam || 0) < 1200) return; c.lcam = t; c.cx = num(m.x, 0, 320); c.cy = num(m.y, 0, 320); }
   else if (m.t === 'ak') { if (Q[c.pid]) Q[c.pid] = Q[c.pid].filter(b => b.id !== m.id); }
   else if (m.t === 'ms') { if (!MO.length && Array.isArray(m.mo)) MO = m.mo.slice(0, 40).map(sanMo);
@@ -315,38 +315,62 @@ setInterval(saveAll, 30000);
 process.on('SIGTERM', () => { try { fs.writeFileSync(FILE, JSON.stringify(P)); fs.writeFileSync(QFILE, JSON.stringify(Q)); fs.writeFileSync(AFILE, JSON.stringify(AL)); fs.writeFileSync(PFILE, JSON.stringify(PMQ)); } catch (e) {} process.exit(0); });
 server.listen(PORT, () => console.log('حصن الحرب يعمل على المنفذ', PORT));
 
-// ===== الفعاليات: كل ساعة عند الدقيقة 30 لمدة 10 دقائق، تمشي حتى لو اللاعب غير متصل =====
-const EVN = 4, EVLEN = 600000, EVPRIZE = [5000, 3000, 1000], EVWIN = {};
+// ===== فعالية حرب المستودعات: كل ساعة عند الدقيقة 30 لمدة 10 دقائق =====
+const EVLEN = 600000, EVPRIZE = [5000, 3000, 1000], EVWIN = {};
+const W9 = [[50,65],[25,40],[75,40],[25,90],[75,90],[50,35],[50,95],[18,65],[82,65]];
+// 0 مستودعات · 1 ملك التلة · 2 النفط · 3 الكنوز · 4 الوحش
+const EVT = [W9, [[50,65]], W9.slice(0,5), W9.slice(0,7), [[50,65]]];
+const EVBS = [[10,12],[90,118],[90,12],[10,118],[50,9],[50,121],[7,88],[93,42],[7,42],[93,88],[30,12],[70,118]];
 let EV = null;
 const evNext = () => { const t = Date.now(), h = Math.floor(t / 36e5); let st = h * 36e5 + 18e5; if (t >= st + EVLEN) st += 36e5; return st; };
-function evGet() { const st = evNext(); if (!EV || (EV.st !== st && EV.done)) EV = { st, k: Math.floor(st / 36e5) % EVN, p: {}, h: null, since: 0, done: false }; return EV; }
-function evJoin(c) { const e = evGet(); if (!e.p[c.pid]) e.p[c.pid] = { s: 0, cd: 0 }; evPush(); }
-function evHit(id) {
-  const e = evGet(), me = e.p[id], t = Date.now();
-  if (!me || e.done || t < e.st || t < me.cd || e.h === id) return;
-  me.cd = t + 15000;
-  const pw = x => (P[x] && +P[x].pw) || 1;
-  // حرب النفط: القوة متساوية للجميع. الباقي: الأقوى يفوز، ودفاع الحامل يضعف مع الوقت
-  if (!e.h || e.k === 1 || pw(id) * (1 + (t - e.since) / 30000) >= pw(e.h)) { e.h = id; e.since = t; if (e.k === 2) me.s += 10; }
+function evGet() { const st = evNext(); if (!EV || (EV.st !== st && (EV.done || st - EV.st > 36e5))) { const k = Math.floor(st / 36e5) % EVT.length; EV = { st, k, p: {}, w: EVT[k].map(() => null), d: EVT[k].map(() => 0), cd: EVT[k].map(() => 0), m: {}, done: false }; }; return EV; }
+const evPw = id => (P[id] && +P[id].pw) || 1;
+const evHeld = (e, id) => e.w.filter(o => o === id).length;
+function evJoin(c) { const e = evGet(); if (!e.p[c.pid]) { const b = EVBS[Object.keys(e.p).length % EVBS.length]; e.p[c.pid] = { s: 0, x: b[0], y: b[1] }; } evPush(); }
+const EVQ = {};
+const evName = id => (P[id] && P[id].n) || '?';
+const evMail = (id, o) => (EVQ[id] = EVQ[id] || []).push(o);
+function evAtk(id, i, pw) {
+  const e = evGet(), me = e.p[id], t = Date.now(), to = EVT[e.k][i];
+  if (!me || e.done || t < e.st || e.m[id] || !to || e.w[i] === id || t < e.cd[i]) return;
+  pw = Math.min(+pw || evPw(id), evPw(id));
+  e.m[id] = { id, i, pw, t0: t, t1: t + 2000 + Math.hypot(to[0] - me.x, to[1] - me.y) * 60 };
+}
+function evLand(e) {
+  const t = Date.now();
+  Object.values(e.m).filter(m => m.t1 <= t).sort((a, b) => a.t1 - b.t1).forEach(m => {
+    delete e.m[m.id];
+    const o = e.w[m.i], ap = Math.round(m.pw * (.9 + Math.random() * .2));
+    if (o === m.id || t < e.cd[m.i]) return;
+    const dp = o ? Math.round(e.d[m.i] / (1 + .15 * (evHeld(e, o) - 1))) : 0, boss = e.k === 4, win = boss || ap > dp;
+    if (boss) e.p[m.id].s += ap;
+    else if (e.k === 3 && win) { e.p[m.id].s += 100; e.w[m.i] = null; e.cd[m.i] = t + 30000; }
+    else if (win) { e.w[m.i] = m.id; e.d[m.i] = m.pw; }
+    else e.d[m.i] = Math.max(0, e.d[m.i] - Math.round(ap * .3));
+    evMail(m.id, { t: 'evr', atk: 1, k: e.k, i: m.i, win, ap, dp, foe: o ? evName(o) : '' });
+    if (o && !boss) evMail(o, { t: 'evr', atk: 0, k: e.k, i: m.i, win: !win, ap, dp, foe: evName(m.id) });
+  });
 }
 function evView(e) {
-  return { t: 'ev', now: Date.now(), st: e.st, len: EVLEN, k: e.k, done: e.done, h: e.h,
-    p: Object.keys(e.p).map(id => ({ id, n: (P[id] && P[id].n) || '?', s: e.p[id].s })).sort((a, b) => b.s - a.s).slice(0, 30), j: Object.keys(e.p) };
+  return { t: 'ev', now: Date.now(), k: e.k, cd: e.cd, st: e.st, len: EVLEN, done: e.done, w: e.w, m: Object.values(e.m),
+    p: Object.keys(e.p).map(id => ({ id, n: (P[id] && P[id].n) || '?', pw: evPw(id), c: evHeld(e, id), s: e.p[id].s, x: e.p[id].x, y: e.p[id].y })).sort((a, b) => (e.k ? 0 : b.c - a.c) || b.s - a.s), j: Object.keys(e.p) };
 }
-function evPush() { const e = evGet(), v = evView(e); clients.forEach(c => { if (c.pid) send(c, v); }); }
+function evPush() { const v = evView(evGet()); clients.forEach(c => { if (c.pid) send(c, v); }); }
+let evN = 0;
 setInterval(() => {
-  const e = evGet(), t = Date.now();
-  if (!e.done && t >= e.st) {
-    if (t < e.st + EVLEN) {
-      const on = new Set([...clients].map(c => c.pid));
-      Object.keys(e.p).sort(() => Math.random() - .5).forEach(id => { if (!on.has(id)) evHit(id); });
-      if (e.h && (e.k === 0 || e.k === 1)) e.p[e.h].s += 5;
-    } else {
-      if (e.k === 3 && e.h) e.p[e.h].s += 1000;   // الكنز: اللي ماسكو في الآخر يربح
-      Object.keys(e.p).filter(id => e.p[id].s > 0).sort((a, b) => e.p[b].s - e.p[a].s).slice(0, 3).forEach((id, i) => EVWIN[id] = (EVWIN[id] || 0) + EVPRIZE[i]);
-      e.done = true; evPush();
-    }
+  const e = evGet(), t = Date.now(), live = !e.done && t >= e.st;
+  if (live && t < e.st + EVLEN) {
+    evLand(e);
+    e.w.forEach(o => { if (o) e.p[o].s++; });
+    
+    // المسجلين غير المتصلين يهاجمو وحدهم
+    if (evN % 10 === 0) { const on = new Set([...clients].map(c => c.pid)); Object.keys(e.p).forEach(id => { if (!on.has(id)) evAtk(id, Math.floor(Math.random() * EVT[e.k].length)); }); }
+  } else if (live) {
+    const rank = evView(e).p.filter(p => p.s > 0);
+    rank.slice(0, 3).forEach((p, i) => EVWIN[p.id] = (EVWIN[p.id] || 0) + EVPRIZE[i]);
+    e.done = true; e.m = {}; evPush();
   }
   for (const id in EVWIN) if (find(id)) { sendTo(id, { t: 'evg', n: EVWIN[id] }); delete EVWIN[id]; }
-  evPush();
-}, 5000);
+  for (const id in EVQ) if (find(id)) { EVQ[id].forEach(o => sendTo(id, o)); delete EVQ[id]; }
+  if (++evN % 5 === 0 || live) evPush();
+}, 1000);
